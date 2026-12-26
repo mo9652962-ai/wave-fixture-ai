@@ -30,7 +30,7 @@
     <img src="https://img.shields.io/badge/features-21%20automations-2563EB?style=flat-square" alt="features">
     <img src="https://img.shields.io/badge/DRC-87_Rules-059669?style=flat-square" alt="87 DRC rules">
     <img src="https://img.shields.io/badge/KiCad-10%20compatible-314CE0?style=flat-square&logo=kicad&logoColor=white" alt="KiCad 10">
-    <img src="https://img.shields.io/badge/tests-438%20passed-success?style=flat-square" alt="tests">
+    <img src="https://img.shields.io/badge/tests-444%20collected-success?style=flat-square" alt="tests">
     <img src="https://img.shields.io/badge/coverage-89%25-success?style=flat-square" alt="coverage">
     <a href="VALIDATION.md"><img src="https://img.shields.io/badge/real--world-16%20defects%20fixed-gold?style=flat-square" alt="16 defects fixed"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/mo9652962-ai/wave-fixture-ai?style=flat-square" alt="MIT"></a>
@@ -92,6 +92,18 @@ pip install wave-fixture-ai
 wave-fixture-ai --port 8000
 # open http://localhost:8000 and drop your Gerber files
 ```
+
+### Importing renamed Gerbers
+
+Use one board per directory. Wave checks the first 64 KiB of common Gerber files
+such as .gbr and .ger for X2 attributes or KiCad G04 #@! comments. Explicit
+profile, solder mask and legend roles take priority over filename matching.
+Untagged files retain legacy naming rules. Positive mask polarity, duplicate
+roles and indexed masks require manual review. Keep the .drl extension on
+drills. CircuitAgent can export with x2_attributes enabled. Earlier metric
+3:3 drills are supported too. Check dimensions, hole positions and layer sides.
+See [Ucamco Gerber 2026.05](https://www.ucamco.com/en/gerber/downloads)
+and [KiCad 10 Gerber options](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html).
 
 ## 🤖 Use in CI (GitHub Action)
 

@@ -19,10 +19,14 @@ from pathlib import Path
 from typing import Literal, overload
 
 import ezdxf
-from gerbonara import ExcellonFile, LayerStack
+from gerbonara import MM, ExcellonFile, Inch, LayerStack
+from gerbonara.cam import FileSettings
+from gerbonara.rs274x import GerberFile
 from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
+
+from gerber_layers import find_layers
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("fixture")
@@ -76,18 +80,32 @@ def parse_drills_regex(d: Path) -> list[tuple[float, float, float]]:
     for f in sorted(d.rglob("*")):
         if f.suffix.lower() not in (".drl", ".txt", ".xln"):
             continue
+        fixed_33 = False
         try:
-            raw_head = f.read_text(encoding="utf-8", errors="replace")[:4096]
+            with f.open(encoding="utf-8", errors="replace") as stream:
+                raw_head = stream.read(4096)
             # 单位声明（用于 gerbonara 输出的归一化——它有时保留原文件单位）
             head_upper = raw_head.upper()
             declared_metric = "METRIC" in head_upper or "M71" in head_upper
             declared_inch = ("INCH" in head_upper or "M72" in head_upper) and not declared_metric
 
-            drl = ExcellonFile.open(str(f))
+            # Older CircuitAgent headers declare the fixed coordinate precision
+            # in a comment gerbonara does not recognize. Never guess by magnitude.
+            legacy_33 = bool(
+                re.search(r"(?m)^;\s*FORMAT=\{3:3\}\s*$", head_upper)
+                and re.search(r"(?m)^METRIC,TZ\s*$", head_upper)
+            )
+            fixed_33 = legacy_33 or bool(re.search(r"(?m)^METRIC,TZ,000\.000\s*$", head_upper))
+            if legacy_33:
+                drl = ExcellonFile.open(str(f), settings=FileSettings(number_format=(3, 3)))
+            else:
+                drl = ExcellonFile.open(str(f))
             got: list[tuple[float, float, float]] = []
             for obj in drl.objects:
                 if obj.__class__.__name__ == "Flash":
                     got.append((float(obj.x), float(obj.y), float(obj.aperture.diameter)))
+            if fixed_33 and not got and drl.objects:
+                raise ValueError("No flash hits in fixed-format drill file")
             if got:
                 # **单位归一化**（真机缺陷：英寸板 gerbonara 返回原始英寸值——
                 # dia=0.03 / x=0.1，直接当 mm 用会让定位销直径 0.03mm 完全失真）。
@@ -103,6 +121,8 @@ def parse_drills_regex(d: Path) -> list[tuple[float, float, float]]:
                 drills.extend(got)
                 continue  # gerbonara 成功，跳过正则
         except Exception as e:
+            if fixed_33:
+                raise ValueError(f"{f.name}: cannot parse metric 3:3 drill coordinates") from e
             log.warning(f"  钻孔 {f.name} gerbonara 失败，正则回退: {e}")
         try:
             raw = f.read_text(encoding="utf-8", errors="replace")
@@ -163,30 +183,16 @@ def parse_gerber(gerber_dir: str) -> tuple[list[Polygon], list[tuple[float, floa
             drills = [(x, y, dia / 2.0) for x, y, dia in odb.drills]
             return [odb.board_poly], drills
 
-    # ⚠️ 排除 .drl/.txt DRL 文件——KiCad 10 的 G85 新语法会让 gerbonara 崩，
-    #    钻孔单独用 _parse_drills_regex 处理
-    gerber_files = [
-        f
-        for f in d.rglob("*")
-        if f.suffix.lower()
-        in (
-            ".gbr",
-            ".ger",
-            ".gba",
-            ".gbl",
-            ".gbs",
-            ".gbo",
-            ".gtl",
-            ".gts",
-            ".gto",
-            ".gtp",
-            ".gbp",
-            ".gm1",
-            ".g2",
-            ".g3",
-            ".gko",
-        )
-    ]
+    layers = find_layers(d)
+    if "outline" in layers.tagged:
+        outline_objs = GerberFile.open(str(layers.tagged["outline"])).objects
+    else:
+        outline_objs = _legacy_outline(d, layers.legacy, allow_guess=not layers.has_attributes)
+    return _outline_polygons(outline_objs), parse_drills_regex(d)
+
+
+def _legacy_outline(d: Path, gerber_files: list[Path], *, allow_guess: bool) -> list:
+    """Legacy naming rules. Excellon drills are parsed separately."""
     stack = None
     if gerber_files:
         # 同一逻辑层的重复文件（真实板常见：01_board_outline.GBR + 02_board_outline.GER
@@ -230,7 +236,7 @@ def parse_gerber(gerber_dir: str) -> tuple[list[Polygon], list[tuple[float, floa
             log.warning(f"  from_files 失败({e})，退 open_dir")
     else:
         log.warning("  无 Gerber 文件(.gbr 等)，改试 open_dir")
-    if stack is None:
+    if stack is None and allow_guess:
         try:
             stack = LayerStack.open_dir(str(d))
         except Exception as e:
@@ -238,11 +244,10 @@ def parse_gerber(gerber_dir: str) -> tuple[list[Polygon], list[tuple[float, floa
             stack = None
 
     # 外形：从 outline 图形对象构建 shapely 多边形
-    board_polys: list[Polygon] = []
     outline_objs = []
     if stack is None:
         log.warning("  ⚠️ stack 解析失败（可能目录无 Gerber 文件或格式不支持），跳过外形")
-        return board_polys, parse_drills_regex(d)
+        return []
     # 优先直接读 ('outline','') 图形层的对象——overrides 指定后 st.outline 属性仍为 None，
     # 只有 graphic_layers 里才有真实对象（gerbonara 的 outline 属性仅自动识别时填充）
     try:
@@ -272,11 +277,18 @@ def parse_gerber(gerber_dir: str) -> tuple[list[Polygon], list[tuple[float, floa
         except Exception:
             outline_objs = []
 
+    return outline_objs
+
+
+def _outline_polygons(outline_objs: list) -> list[Polygon]:
+    board_polys: list[Polygon] = []
     # Line/Arc → 线段集合 → shapely LineString → 围成 Polygon
     from shapely.geometry import LineString
 
     lines = []
     for obj in outline_objs:
+        if getattr(obj, "unit", None) == Inch:
+            obj = obj.converted(MM)
         cls = obj.__class__.__name__
         if cls == "Line":
             lines.append(LineString([(obj.x1, obj.y1), (obj.x2, obj.y2)]))
@@ -363,10 +375,7 @@ def parse_gerber(gerber_dir: str) -> tuple[list[Polygon], list[tuple[float, floa
         except Exception as e:
             log.warning(f"  线段围合失败: {e}")
 
-    # 钻孔：找 .drl/.txt/.xln 文件
-    drills = parse_drills_regex(d)
-
-    return board_polys, drills
+    return board_polys
 
 
 # ─────────────────────────────────────────────────────────────

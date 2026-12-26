@@ -30,7 +30,7 @@
     <img src="https://img.shields.io/badge/features-21%20automations-2563EB?style=flat-square" alt="features">
     <img src="https://img.shields.io/badge/DRC-87_Rules-059669?style=flat-square" alt="87 DRC rules">
     <img src="https://img.shields.io/badge/KiCad-10%20兼容-314CE0?style=flat-square&logo=kicad&logoColor=white" alt="KiCad 10">
-    <img src="https://img.shields.io/badge/tests-438%20passed-success?style=flat-square" alt="tests">
+    <img src="https://img.shields.io/badge/tests-444%20collected-success?style=flat-square" alt="tests">
     <img src="https://img.shields.io/badge/coverage-89%25-success?style=flat-square" alt="coverage">
     <a href="VALIDATION.md"><img src="https://img.shields.io/badge/real--world-16%20defects%20fixed-gold?style=flat-square" alt="16 defects fixed"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/mo9652962-ai/wave-fixture-ai?style=flat-square" alt="MIT"></a>
@@ -123,6 +123,18 @@ wave-fixture-ai --port 8000
 4. （可选）干涉分析：再拖入 KiCad 工程文件 .kicad_pcb → 报告避位不足的元件
 5. （可选）自然语言调整：输入如「避位区外扩1mm」→ 重新生成
 ```
+
+### 图层文件改名后如何导入
+
+每个目录只放一块板。支持在常见 Gerber 文件（如 .gbr、.ger）的前 64 KiB
+读取 X2 文件属性和 KiCad 的 G04 #@! 兼容注释。板框、上下阻焊和丝印优先按
+文件用途识别，未标记文件沿用旧命名规则。阻焊按开窗解释，明确声明正极性、
+同一用途重复或多重编号阻焊层时会提示错误，请先核对源文件。
+
+从 CircuitAgent 导出时可启用 x2_attributes。保留 .drl 文件扩展名，旧版
+公制 3:3 钻孔坐标也可以读取。导入后请核对板框尺寸、孔位和上下层方向。
+参考 [Ucamco Gerber 2026.05](https://www.ucamco.com/en/gerber/downloads)
+和 [KiCad 10 Gerber 选项](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html)。
 
 ## 🤖 在 CI 里用（GitHub Action）
 
@@ -292,7 +304,7 @@ DRC 结论 → 干涉汇总 → 交付物清单，每项带数据出处。
 | `case_003_stm32_4layer` | **circuit-agent 生成的 4 层板**（跨仓/跨工具素材） | 37×37mm · 12 钻孔 · 含 3.2mm 安装孔 | **跨 AI-EDA 工具兼容性**、合格销径走打分正常路径、DRC 全绿正例 |
 
 ```bash
-uv run pytest -q --cov --cov-fail-under=80    # 438 测试 · 覆盖率 89%（CI 棘轮 80）
+uv run pytest -q --cov --cov-fail-under=80    # 444 测试 · 覆盖率 89%（CI 棘轮 80）
 uv run pytest tests/test_golden_case*.py -v    # 25 项真实板黄金断言
 ```
 

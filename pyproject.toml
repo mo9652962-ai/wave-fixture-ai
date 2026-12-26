@@ -46,6 +46,7 @@ wave-fixture-ai-mcp = "mcp_server:main"
 
 [tool.setuptools]
 py-modules = [
+    "gerber_layers",
     "fixture_phase1",
     "fixture_phase2",
     "fixture_3d",

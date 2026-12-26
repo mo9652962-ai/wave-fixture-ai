@@ -15,8 +15,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard, TypeVar
 
 import ezdxf
+from gerbonara import MM, Inch
+from gerbonara.rs274x import GerberFile
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
+
+from gerber_layers import find_layers
 
 if TYPE_CHECKING:
     from shapely.geometry.base import BaseGeometry
@@ -25,7 +29,7 @@ _GeomT = TypeVar("_GeomT", bound="BaseGeometry")
 
 
 def layer_pts_from_files(gerber_dir: str, key: str) -> list[tuple[float, float, float]]:
-    """按层名直接从文件读点（绕过 LayerStack 的 KiCad10 命名歧义）。
+    """按 FileFunction 选层，无标记时才使用旧文件扩展名。
 
     key: 'bottom mask' | 'top mask' | 'bottom silk' | 'top silk'
     文件名匹配：bottom→*.gbs / top→*.gts（mask），bottom silk→*.gbo / top silk→*.gto
@@ -37,12 +41,14 @@ def layer_pts_from_files(gerber_dir: str, key: str) -> list[tuple[float, float, 
         "bottom silk": ".gbo",
         "top silk": ".gto",
     }
-    ext = side_ext.get(key, ".gbs")
-    # 找该扩展名文件（KiCad10 命名如 dev-board-B_Mask.gbs）
-    for f in sorted(d.rglob(f"*{ext}")):
+    ext = side_ext[key]
+    layers = find_layers(d)
+    if key in layers.tagged:
+        return objects_to_points(GerberFile.open(str(layers.tagged[key])))
+    for f in layers.legacy:
+        if f.suffix.lower() != ext:
+            continue
         try:
-            from gerbonara.rs274x import GerberFile
-
             gf = GerberFile.open(str(f))
             return objects_to_points(gf)
         except Exception as e:
@@ -165,10 +171,14 @@ def objects_to_points(layer) -> list[tuple[float, float, float]]:
     """层对象 → [(x, y, 尺寸)]：Flash 给中心点+尺寸，Line 给中点"""
     pts = []
     for o in layer.objects:
+        if getattr(o, "unit", None) == Inch:
+            o = o.converted(MM)
         cls = o.__class__.__name__
         if cls == "Flash":
             try:
                 dia = o.aperture.diameter if o.aperture else 0.5
+                if getattr(o.aperture, "unit", None) == Inch:
+                    dia = Inch.convert_to(MM, dia)
                 pts.append((float(o.x), float(o.y), float(dia)))
             except Exception:
                 pts.append((float(o.x), float(o.y), 0.5))
