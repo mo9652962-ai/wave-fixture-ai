@@ -11,7 +11,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
+
+- Recognize Gerber X2 and KiCad comment attributes for profiles, solder masks and legends even after files are renamed. Report ambiguous layers and unsupported mask polarity.
 
 - **Type checking gate.** The shipped modules now pass `mypy` with no
   errors (87 baseline findings fixed across `drc`, `fixture_phase1`,
@@ -75,6 +79,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   mpl_toolkits, yaml) remain treated as Any.
 
 ### Fixed
+
+- Convert inch-based outlines and mask points to millimetres. Read legacy CircuitAgent metric 3:3 drill coordinates at their declared scale.
 
 - **RFID cavity metal keepouts were never applied.** In
   `fixture_phase2`, the keepout collection read `stiffener.poly` and
